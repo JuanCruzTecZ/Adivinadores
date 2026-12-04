@@ -123,8 +123,11 @@ export function removePlayer(room, playerId) {
   return true;
 }
 
-function getRandomWords(count) {
-  return shuffle([...WORDS_DATABASE]).slice(0, count);
+function getRandomWords(game, count) {
+  game.usedWords ||= [];
+  const available = WORDS_DATABASE.filter((word) => !game.usedWords.includes(word));
+  if (available.length < count) game.usedWords = [];
+  return shuffle(WORDS_DATABASE.filter((word) => !game.usedWords.includes(word))).slice(0, count);
 }
 
 function setupNextTurn(room) {
@@ -137,7 +140,7 @@ function setupNextTurn(room) {
     activeMimeId,
     roundNumber,
     status: "selecting",
-    wordOptions: getRandomWords(3),
+    wordOptions: getRandomWords(game, 3),
     targetWord: null,
     revealedIndices: [],
     startedAt: null,
@@ -164,6 +167,7 @@ export function beginGame(room) {
     turnIndex: 0,
     playerOrder: playerIds,
     completedTurns: [],
+    usedWords: [],
     turn: null,
   };
 
@@ -173,9 +177,11 @@ export function beginGame(room) {
 
 export function selectWordAndStart(room, word) {
   const turn = room.game?.turn;
-  if (!turn || turn.status !== "selecting") return false;
+  if (!turn || turn.status !== "selecting" || !turn.wordOptions?.includes(word)) return false;
 
   turn.targetWord = word.toUpperCase();
+  room.game.usedWords ||= [];
+  room.game.usedWords.push(word);
   turn.status = "running";
   turn.startedAt = Date.now();
 
