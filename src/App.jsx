@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import { ref, onValue, get, set, update, remove } from "firebase/database";
+import { ref, onValue, get, set, update, remove, runTransaction } from "firebase/database";
 import { db } from "./lib/firebase";
 import {
   createRoom, addPlayer, randomRoomCode, uid, getPlayers, isSetupReady,
@@ -370,42 +370,41 @@ export default function App() {
 function GameEngine({ room, roomId, currentPlayerId, clientId, onReplay, onCreateAnother, onLeave }) {
   const turn = room.game?.turn;
   const isMime = turn?.activeMimeId === currentPlayerId;
-  const [timeLeft, setTimeLeft] = useState(0);
+  const [timeLeft, setTimeLeft] = useState(() => Math.ceil(getTurnRemainingMs(turn) / 1000));
   const [guessInput, setGuessInput] = useState("");
   const chatEndRef = useRef(null);
   const targetRef = useRef(null);
   const inputRef = useRef(null);
 
-  const cloneRoom = (r) => JSON.parse(JSON.stringify(r));
-
   useEffect(() => {
     if (!turn || turn.status !== "running") return;
+    setTimeLeft(Math.ceil(getTurnRemainingMs(turn) / 1000));
     const interval = setInterval(() => {
       const remaining = getTurnRemainingMs(turn);
       setTimeLeft(Math.ceil(remaining / 1000));
-      if (remaining <= 0 && isMime) {
-        const updatedRoom = cloneRoom(room);
-        if (finishTurnByTimeout(updatedRoom)) {
-          set(ref(db, `rooms/${roomId}`), updatedRoom);
-        }
+      if (remaining <= 0) {
+        runTransaction(ref(db, `rooms/${roomId}`), (current) => {
+          if (!current || current.game?.turn?.id !== turn.id) return;
+          if (!finishTurnByTimeout(current)) return;
+          return current;
+        }).catch((error) => console.error("timeout error", error));
       }
-    }, 1000);
+    }, 250);
     return () => clearInterval(interval);
-  }, [turn?.status, turn?.startedAt, isMime, room, roomId]);
+  }, [turn?.id, turn?.status, turn?.startedAt, roomId]);
 
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    const chatLog = chatEndRef.current?.parentElement;
+    if (chatLog) chatLog.scrollTop = chatLog.scrollHeight;
   }, [turn?.chatLog]);
 
-  // When a word is selected or the turn starts, center the target word and focus input
+  // Focus the guess field without moving the viewport.
   useEffect(() => {
     if (!turn) return;
     const t = setTimeout(() => {
       try {
-        if (targetRef.current) targetRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
         if (inputRef.current) {
           inputRef.current.focus({ preventScroll: true });
-          inputRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
         }
       } catch (e) {
         // ignore
@@ -415,41 +414,46 @@ function GameEngine({ room, roomId, currentPlayerId, clientId, onReplay, onCreat
   }, [turn?.targetWord, turn?.startedAt]);
 
   const handleSelectWord = async (word) => {
-    const updatedRoom = cloneRoom(room);
-    if (selectWordAndStart(updatedRoom, word)) {
-      await set(ref(db, `rooms/${roomId}`), updatedRoom);
-    }
+    await runTransaction(ref(db, `rooms/${roomId}`), (current) => {
+      if (!current || current.game?.turn?.id !== turn.id) return;
+      if (!selectWordAndStart(current, word)) return;
+      return current;
+    });
   };
 
   const handleSendGuess = async (e) => {
     e.preventDefault();
     if (!guessInput.trim() || isMime || turn?.solvers?.includes(currentPlayerId)) return;
     
-    const updatedRoom = cloneRoom(room);
-    if (processGuess(updatedRoom, currentPlayerId, guessInput)) {
-      await set(ref(db, `rooms/${roomId}`), updatedRoom);
-    }
+    await runTransaction(ref(db, `rooms/${roomId}`), (current) => {
+      if (!current || current.game?.turn?.id !== turn.id) return;
+      if (!processGuess(current, currentPlayerId, guessInput)) return;
+      return current;
+    });
     setGuessInput("");
-    // after sending, ensure chat input is visible
-    setTimeout(() => chatEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }), 50);
   };
 
   const handleReport = async () => {
-    const updatedRoom = cloneRoom(room);
-    if (reportMimo(updatedRoom, currentPlayerId)) {
-      await set(ref(db, `rooms/${roomId}`), updatedRoom);
-    }
+    await runTransaction(ref(db, `rooms/${roomId}`), (current) => {
+      if (!current || current.game?.turn?.id !== turn.id) return;
+      if (!reportMimo(current, currentPlayerId)) return;
+      return current;
+    });
   };
 
   if (!turn) return null;
 
   if (turn.status === "selecting") {
+    const previous = room.game?.lastTurn;
+    const nextMime = room.players?.[turn.activeMimeId]?.name || "el siguiente mimo";
+    const transition = previous ? `Terminó el turno de ${previous.mimeName}. Ahora sigue ${nextMime}.` : `Empieza ${nextMime}.`;
     if (isMime) {
       return (
         <div className="container">
           <RoomHeader roomCode={room.code} onLeave={onLeave} />
+          <div className="turn-transition" role="status">{transition}</div>
           <h2>Tu turno de actuar</h2>
-          <p>Selecciona una palabra:</p>
+          <p>Elegí una película. Tenés 60 segundos para actuar sin hablar.</p>
           <div className="word-options">
             {(turn.wordOptions || []).map(word => (
               <button key={word} onClick={() => handleSelectWord(word)}>{word}</button>
@@ -461,8 +465,9 @@ function GameEngine({ room, roomId, currentPlayerId, clientId, onReplay, onCreat
     return (
       <div className="container">
         <RoomHeader roomCode={room.code} onLeave={onLeave} />
+        <div className="turn-transition" role="status">{transition}</div>
         <h2>Esperando al mimo...</h2>
-        <p>{room.players?.[turn.activeMimeId]?.name} está eligiendo una palabra.</p>
+        <p>{nextMime} está eligiendo una película. Prepará tus intentos.</p>
       </div>
     );
   }
@@ -486,7 +491,7 @@ function GameEngine({ room, roomId, currentPlayerId, clientId, onReplay, onCreat
     <div className="container game-board">
       <RoomHeader roomCode={room.code} onLeave={onLeave} />
       <div className="header-status">
-        <div className="timer">{timeLeft}s</div>
+        <div className="timer" role="timer" aria-label={`${timeLeft} segundos restantes`}>{timeLeft}s <small>restantes</small></div>
         <div className="current-mime">
           Mimo actual: {room.players?.[turn.activeMimeId]?.name || "—"}
         </div>

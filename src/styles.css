@@ -279,3 +279,60 @@ li {
   color: var(--correct);
   font-weight: bold;
 }
+
+/* Keep the turn, its controls, and the remaining time in one viewport. */
+html, body, #root { height: 100%; overflow: hidden; }
+* { box-sizing: border-box; }
+.container {
+  width: min(100%, 860px);
+  height: 100dvh;
+  max-width: none;
+  padding: clamp(10px, 2vh, 20px);
+  display: flex;
+  flex-direction: column;
+  gap: clamp(8px, 1.3vh, 16px);
+  overflow: hidden;
+}
+.container > h1, .container > h2, .container > p { margin: 0; }
+.container > .card { width: 100%; max-width: 640px; min-height: 0; overflow: auto; margin: auto; }
+.room-header { width: 100%; max-width: none; flex: 0 0 auto; margin: 0; padding: 8px 12px; }
+.room-header .btn-exit { margin: 0; }
+.game-board { min-height: 0; max-width: 860px; gap: 8px; }
+.header-status { flex: 0 0 auto; padding: 10px 14px; }
+.timer { font-size: clamp(1.8rem, 5vh, 2.7rem); line-height: 1; }
+.timer small { font-size: 0.38em; color: #dcdcff; }
+.current-mime { margin-top: 4px; }
+.target-word, .obfuscated-word { margin-top: 6px; font-size: clamp(1.2rem, 4vw, 2rem); letter-spacing: 0.12em; }
+.chat-area { flex: 1 1 auto; min-height: 0; }
+.chat-log { min-height: 0; padding: 10px; gap: 6px; }
+.chat-msg { padding: 7px 10px; }
+.chat-input-form { padding: 8px; }
+.chat-input-form input { min-width: 0; padding: 10px; }
+.action-bar, .nearby-leaderboard { flex: 0 0 auto; }
+.action-bar button { margin: 0; }
+.nearby-leaderboard { padding: 6px 10px; background: var(--card-bg); border: 1px solid var(--border); border-radius: 8px; }
+.nearby-leaderboard h4 { margin: 0 0 4px; }
+.nearby-leaderboard ul { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; }
+.nearby-leaderboard li { margin: 0; padding: 4px 7px; font-size: 0.8rem; }
+.turn-transition { padding: 12px; border-radius: 12px; background: #29306b; border: 1px solid #7d86ff; font-weight: 700; }
+.word-options { width: 100%; max-width: 520px; margin: 0 auto; gap: 8px; }
+.word-options button { margin: 0; padding: 12px; }
+.scoreboard { flex: 1 1 auto; min-height: 0; max-width: none !important; overflow: auto; margin: 0 !important; }
+.scoreboard th, .scoreboard td { padding: 7px; }
+
+@media (max-width: 600px) {
+  .container { padding: 8px; gap: 7px; }
+  .room-header { padding: 7px 9px; }
+  .btn-exit { padding: 8px; font-size: 0.8rem; }
+  .header-status { padding: 8px; }
+  .chat-input-form button { padding: 0 12px; }
+  .nearby-leaderboard li:nth-child(n+4) { display: none; }
+  .scoreboard { padding: 8px; }
+  .scoreboard th, .scoreboard td { padding: 5px 3px; font-size: 0.72rem; }
+}
+
+@media (max-height: 650px) {
+  .nearby-leaderboard { display: none; }
+  .header-status { padding: 5px; }
+  .chat-msg { padding: 4px 7px; }
+}

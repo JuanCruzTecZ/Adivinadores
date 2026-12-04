@@ -168,6 +168,7 @@ export function beginGame(room) {
     playerOrder: playerIds,
     completedTurns: [],
     usedWords: [],
+    lastTurn: null,
     turn: null,
   };
 
@@ -200,7 +201,7 @@ export function getTurnRemainingMs(turn, now = Date.now()) {
 
 export function processGuess(room, playerId, text) {
   const turn = room.game?.turn;
-  if (!turn || turn.status !== "running" || playerId === turn.activeMimeId) return false;
+  if (!turn || turn.status !== "running" || playerId === turn.activeMimeId || !room.players?.[playerId] || getTurnRemainingMs(turn) <= 0) return false;
   
   turn.solvers = turn.solvers || [];
   if (turn.solvers.includes(playerId)) return false;
@@ -250,7 +251,7 @@ export function processGuess(room, playerId, text) {
 
 export function reportMimo(room, playerId) {
   const turn = room.game?.turn;
-  if (!turn || turn.status !== "running" || playerId === turn.activeMimeId) return false;
+  if (!turn || turn.status !== "running" || playerId === turn.activeMimeId || !room.players?.[playerId] || getTurnRemainingMs(turn) <= 0) return false;
   
   turn.reports = turn.reports || [];
   if (turn.reports.includes(playerId)) return false;
@@ -291,6 +292,11 @@ function completeTurn(room, reason) {
 
   turn.status = "finished";
   turn.endedReason = reason;
+  game.lastTurn = {
+    mimeName: mimoPlayer?.name || "El mimo",
+    reason,
+    roundNumber: turn.roundNumber,
+  };
   
   game.completedTurns = game.completedTurns || [];
   game.completedTurns.push({ ...turn });
