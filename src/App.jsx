@@ -225,10 +225,11 @@ export default function App() {
 
   const handleReplayRoom = async () => {
     if (!room || room.hostClientId !== clientId) return alert("Solo el anfitrión puede reiniciar la sala");
-    const updatedRoom = JSON.parse(JSON.stringify(room));
-    if (resetRoomForReplay(updatedRoom)) {
-      await set(ref(db, `rooms/${roomId}`), updatedRoom);
-    }
+    await runTransaction(ref(db, `rooms/${roomId}`), (current) => {
+      if (!current || current.hostClientId !== clientId || current.status !== "finished") return;
+      resetRoomForReplay(current);
+      return current;
+    });
   };
 
   const handleJoinRoom = async () => {
@@ -239,10 +240,18 @@ export default function App() {
       const rooms = snapshot.val() || {};
       const targetRoomId = Object.keys(rooms).find((key) => rooms[key].code === joinCode);
       if (targetRoomId) {
-        const targetRoom = rooms[targetRoomId];
-        if (targetRoom.status !== "lobby") return alert("La partida ya comenzó");
-        const pId = addPlayer(targetRoom, playerName, clientId);
-        await set(ref(db, `rooms/${targetRoomId}`), targetRoom);
+        let joinError = "";
+        const transaction = await runTransaction(ref(db, `rooms/${targetRoomId}`), (current) => {
+          if (!current || current.status !== "lobby") { joinError = "La partida ya comenzó"; return; }
+          current.clients ||= {};
+          if (current.clients[clientId] && current.players?.[current.clients[clientId]]) return current;
+          if (Object.keys(current.players || {}).length >= 20) { joinError = "La sala ya tiene 20 jugadores"; return; }
+          if (!addPlayer(current, playerName, clientId)) { joinError = "Escribí un nombre válido"; return; }
+          return current;
+        });
+        if (!transaction.committed) return alert(joinError || "No se pudo ingresar a la sala");
+        const pId = transaction.snapshot.val()?.clients?.[clientId];
+        if (!pId) return alert("No se pudo encontrar tu jugador en la sala");
         setRoomId(targetRoomId);
         setCurrentPlayerId(pId);
       } else {
@@ -266,10 +275,14 @@ export default function App() {
 
   const handleStartGame = async () => {
     if (!room || room.hostClientId !== clientId) return;
-    const updatedRoom = { ...room };
-    const res = beginGame(updatedRoom);
-    if (res.ok) await set(ref(db, `rooms/${roomId}`), updatedRoom);
-    else alert(res.message);
+    let errorMessage = "";
+    const transaction = await runTransaction(ref(db, `rooms/${roomId}`), (current) => {
+      if (!current || current.hostClientId !== clientId || current.status !== "lobby") return;
+      const res = beginGame(current);
+      if (!res.ok) { errorMessage = res.message; return; }
+      return current;
+    });
+    if (!transaction.committed && errorMessage) alert(errorMessage);
   };
 
   if (sessionLoading) {
