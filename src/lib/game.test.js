@@ -9,6 +9,8 @@ test("mime turns rotate to a different player and publish the next mime", () => 
   const first = room.game.turn.activeMimeId;
   const option = room.game.turn.wordOptions[0];
   assert.equal(selectWordAndStart(room, option), true);
+  assert.equal(finishTurnByTimeout(room), false);
+  room.game.turn.startedAt = Date.now() - 60001;
   assert.equal(finishTurnByTimeout(room), true);
   assert.notEqual(room.game.turn.activeMimeId, first);
   assert.equal(room.game.lastTurn.mimeName, room.players[first].name);

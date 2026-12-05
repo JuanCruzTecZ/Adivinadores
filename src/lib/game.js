@@ -269,7 +269,7 @@ export function reportMimo(room, playerId) {
 
 export function finishTurnByTimeout(room) {
   const turn = room.game?.turn;
-  if (!turn || turn.status !== "running") return false;
+  if (!turn || turn.status !== "running" || getTurnRemainingMs(turn) > 0) return false;
   return completeTurn(room, "timeout");
 }
 
